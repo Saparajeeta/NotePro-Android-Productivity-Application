@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_set_pin"
+        android:title="🔢 Set PIN Lock"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_remove_lock"
+        android:title="🔓 Remove Lock"
+        app:showAsAction="never" />
+
+</menu>

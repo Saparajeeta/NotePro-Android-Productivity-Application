@@ -58,9 +58,11 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
         repository.insertLinks(links)
     }
 
-    fun deleteLinksForNote(noteId: Long) = viewModelScope.launch {
-        repository.deleteLinksForNote(noteId)
+    fun deleteLink(link: NoteLink, callback: () -> Unit) = viewModelScope.launch {
+        repository.deleteLink(link)
+        callback()
     }
+
 
     fun getAllNotesSync(callback: (List<Note>) -> Unit) {
         allNotes.observeForever { notes ->

@@ -25,5 +25,7 @@ data class Note(
     val pinHash: String = "",
 
     @ColumnInfo(name = "pattern_hash")
-    val patternHash: String = ""
+    val patternHash: String = "",
+
+    val imagePath: String = ""
 )

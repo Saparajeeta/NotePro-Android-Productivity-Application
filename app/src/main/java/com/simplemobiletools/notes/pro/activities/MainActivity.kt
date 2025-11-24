@@ -30,19 +30,24 @@ class MainActivity : AppCompatActivity() {
     private var isGridView = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Initialize theme manager FIRST
+        themeManager = ThemeManager(this)
+
+        // Apply theme BEFORE super.onCreate() - this is the key fix!
+        themeManager.applyTheme(themeManager.getThemeMode())
+
+        // NOW call super.onCreate()
         super.onCreate(savedInstanceState)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
-        // Initialize theme manager and apply saved theme
-        themeManager = ThemeManager(this)
-        themeManager.applyTheme(themeManager.getThemeMode())
 
         setupToolbar()
         setupRecyclerView()
         setupViewModel()
         setupFAB()
     }
+
 
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)

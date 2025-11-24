@@ -42,4 +42,9 @@ class NoteRepository(private val noteDao: NoteDao, private val noteLinkDao: Note
     suspend fun deleteLinksForNote(noteId: Long) {
         noteLinkDao.deleteLinksForNote(noteId)
     }
+
+    suspend fun deleteLink(link: NoteLink) {
+        noteLinkDao.deleteLink(link)
+    }
+
 }

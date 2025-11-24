@@ -1,37 +1,54 @@
 package com.simplemobiletools.notes.pro.activities
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.simplemobiletools.notes.pro.R
 import com.simplemobiletools.notes.pro.database.Note
-import com.simplemobiletools.notes.pro.viewmodels.NoteViewModel
+import com.simplemobiletools.notes.pro.database.NoteLink
 import com.simplemobiletools.notes.pro.helpers.PinPatternHelper
-import android.view.Menu
-import android.view.MenuItem
-
+import com.simplemobiletools.notes.pro.helpers.VoiceRecognitionHelper
+import com.simplemobiletools.notes.pro.helpers.VoskSpeechService
+import com.simplemobiletools.notes.pro.viewmodels.NoteViewModel
+import java.io.File
 
 class NoteActivity : AppCompatActivity() {
 
     private lateinit var viewModel: NoteViewModel
     private lateinit var titleEditText: EditText
     private lateinit var contentEditText: EditText
-    private lateinit var privateCheckbox: CheckBox
-
-    private val pinPatternHelper = PinPatternHelper()
     private lateinit var voiceButton: Button
     private lateinit var saveButton: Button
     private lateinit var deleteButton: Button
-    private lateinit var setPinButton: Button
-    private lateinit var clearPinButton: Button
+    private lateinit var linkNoteButton: Button
+    private lateinit var viewLinkedNotesButton: Button
+    private lateinit var insertImageButton: Button
+    private lateinit var noteImage: ImageView
+    private lateinit var removeImageButton: ImageButton
 
+    private val pinPatternHelper = PinPatternHelper()
+    private var voskService: VoskSpeechService? = null
     private var currentNoteId: Long = -1L
     private lateinit var currentNote: Note
+    private var selectedImagePath: String = ""
+
+    companion object {
+        private const val PERMISSION_REQUEST_CODE = 101
+        private const val PICK_IMAGE_REQUEST = 102
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +59,6 @@ class NoteActivity : AppCompatActivity() {
         setupViewModel()
 
         currentNoteId = intent.getLongExtra("NOTE_ID", -1L)
-
         if (currentNoteId != -1L) {
             loadNote(currentNoteId)
         } else {
@@ -60,24 +76,22 @@ class NoteActivity : AppCompatActivity() {
     private fun setupViews() {
         titleEditText = findViewById(R.id.noteTitle)
         contentEditText = findViewById(R.id.noteContent)
-        privateCheckbox = findViewById(R.id.privateCheckbox)
+        insertImageButton = findViewById(R.id.insertImageButton)
+        noteImage = findViewById(R.id.noteImage)
+        removeImageButton = findViewById(R.id.removeImageButton)
         voiceButton = findViewById(R.id.voiceButton)
         saveButton = findViewById(R.id.saveButton)
         deleteButton = findViewById(R.id.deleteButton)
-        setPinButton = findViewById(R.id.setPinButton)
-        clearPinButton = findViewById(R.id.clearPinButton)
+        linkNoteButton = findViewById(R.id.linkNoteButton)
+        viewLinkedNotesButton = findViewById(R.id.viewLinkedNotesButton)
 
-        voiceButton.isEnabled = false
-        voiceButton.text = "🎙 Voice (coming soon)"
-        setPinButton.isEnabled = false
-        setPinButton.text = "🔐 PIN (coming soon)"
-        clearPinButton.isEnabled = false
-
-        voiceButton.setOnClickListener {
-            Toast.makeText(this, "Voice feature coming soon", Toast.LENGTH_SHORT).show()
-        }
+        insertImageButton.setOnClickListener { pickImageFromGallery() }
+        removeImageButton.setOnClickListener { removeImage() }
+        voiceButton.setOnClickListener { showLanguageSelection() }
         saveButton.setOnClickListener { saveNote() }
         deleteButton.setOnClickListener { deleteNote() }
+        linkNoteButton.setOnClickListener { showLinkToNoteDialog() }
+        viewLinkedNotesButton.setOnClickListener { showLinkedNotes() }
     }
 
     private fun setupViewModel() {
@@ -88,8 +102,6 @@ class NoteActivity : AppCompatActivity() {
         viewModel.getNoteById(noteId) { note ->
             note?.let {
                 currentNote = it
-
-                // Check if note is locked
                 if (it.pinHash.isNotEmpty()) {
                     showUnlockDialog()
                 } else {
@@ -99,11 +111,9 @@ class NoteActivity : AppCompatActivity() {
         }
     }
 
-
     private fun saveNote() {
         val title = titleEditText.text.toString().trim()
         val content = contentEditText.text.toString().trim()
-        val isPrivate = privateCheckbox.isChecked
 
         if (title.isEmpty() && content.isEmpty()) {
             Toast.makeText(this, "Please add some content", Toast.LENGTH_SHORT).show()
@@ -115,23 +125,25 @@ class NoteActivity : AppCompatActivity() {
                 id = currentNoteId,
                 title = title.ifEmpty { "Untitled" },
                 value = content,
-                isPrivate = isPrivate,
+                isPrivate = false,
                 lastModifiedDate = System.currentTimeMillis(),
                 pinHash = if (::currentNote.isInitialized) currentNote.pinHash else "",
-                patternHash = if (::currentNote.isInitialized) currentNote.patternHash else ""
+                patternHash = if (::currentNote.isInitialized) currentNote.patternHash else "",
+                imagePath = selectedImagePath
             )
         } else {
             Note(
                 title = title.ifEmpty { "Untitled" },
                 value = content,
-                isPrivate = isPrivate
+                isPrivate = false,
+                imagePath = selectedImagePath
             )
         }
 
         if (currentNoteId != -1L) {
             viewModel.updateNote(note)
         } else {
-            viewModel.insertNote(note){}
+            viewModel.insertNote(note) {}
         }
 
         Toast.makeText(this, "Note saved", Toast.LENGTH_SHORT).show()
@@ -148,11 +160,7 @@ class NoteActivity : AppCompatActivity() {
                 viewModel.getNoteById(currentNoteId) { note ->
                     note?.let {
                         viewModel.deleteNote(it)
-                        Toast.makeText(
-                            this@NoteActivity,
-                            "Note deleted",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(this@NoteActivity, "Note deleted", Toast.LENGTH_SHORT).show()
                         finish()
                     }
                 }
@@ -176,7 +184,6 @@ class NoteActivity : AppCompatActivity() {
                 showSetPinDialog()
                 true
             }
-
             R.id.action_remove_lock -> {
                 removeLock()
                 true
@@ -249,18 +256,16 @@ class NoteActivity : AppCompatActivity() {
                 val enteredPin = pinInput?.text.toString()
 
                 if (pinPatternHelper.verifyPinPattern(enteredPin, currentNote.pinHash)) {
-                    // Correct PIN
                     Toast.makeText(this, "Unlocked!", Toast.LENGTH_SHORT).show()
                     displayNoteContent()
                 } else {
-                    // Wrong PIN
                     Toast.makeText(this, "Wrong PIN! Try again.", Toast.LENGTH_SHORT).show()
-                    showUnlockDialog()  // Show dialog again
+                    showUnlockDialog()
                 }
             }
             .setNegativeButton("Cancel") { _, _ ->
                 Toast.makeText(this, "Note not unlocked", Toast.LENGTH_SHORT).show()
-                finish()  // Close activity
+                finish()
             }
             .create()
 
@@ -270,12 +275,288 @@ class NoteActivity : AppCompatActivity() {
     private fun displayNoteContent() {
         titleEditText.setText(currentNote.title)
         contentEditText.setText(currentNote.value)
-        privateCheckbox.isChecked = currentNote.isPrivate
+        selectedImagePath = currentNote.imagePath
+        displayImage(selectedImagePath)
     }
 
+    // ========== OFFLINE VOICE-TO-TEXT WITH VOSK ==========
+
+    private fun showLanguageSelection() {
+        val languages = VoiceRecognitionHelper.supportedLanguages.keys.toTypedArray()
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Select Language (Offline)")
+            .setItems(languages) { _, which ->
+                val languageModel = VoiceRecognitionHelper.supportedLanguages.values.toList()[which]
+                startVoskVoiceInput(languageModel)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startVoskVoiceInput(languageModel: String) {
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                PERMISSION_REQUEST_CODE
+            )
+            return
+        }
+
+        voiceButton.text = "🎙 Loading model..."
+        voiceButton.isEnabled = false
+
+        voskService = VoskSpeechService(
+            context = this,
+            languageModelPath = languageModel,
+            onResult = { recognizedText ->
+                runOnUiThread {
+                    val currentText = contentEditText.text.toString()
+                    val newText = if (currentText.isEmpty()) recognizedText
+                    else "$currentText\n$recognizedText"
+                    contentEditText.setText(newText)
+                    contentEditText.setSelection(newText.length)
+                    Toast.makeText(this, "✓ Text added!", Toast.LENGTH_SHORT).show()
+                    resetVoiceButton()
+                }
+            },
+            onError = { error ->
+                runOnUiThread {
+                    Toast.makeText(this, "❌ $error", Toast.LENGTH_SHORT).show()
+                    resetVoiceButton()
+                }
+            }
+        )
+
+        voskService?.initModel()
+
+        voiceButton.postDelayed({
+            voiceButton.text = "🎙 Listening..."
+            voskService?.startListening()
+        }, 3000)
+    }
+
+    private fun resetVoiceButton() {
+        voiceButton.text = "🎙 Voice"
+        voiceButton.isEnabled = true
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERMISSION_REQUEST_CODE) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Permission granted! Tap voice button again", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Microphone permission required for offline voice", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // ========== NOTE LINKING FUNCTIONS ==========
+
+    private fun showLinkToNoteDialog() {
+        if (currentNoteId == -1L) {
+            Toast.makeText(this, "Please save the note first", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        viewModel.getAllNotesSync { allNotes ->
+            val otherNotes = allNotes.filter { it.id != currentNoteId }
+
+            if (otherNotes.isEmpty()) {
+                Toast.makeText(this, "No other notes available to link", Toast.LENGTH_SHORT).show()
+                return@getAllNotesSync
+            }
+
+            val noteTitles = otherNotes.map { it.title }.toTypedArray()
+
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Select Note to Link")
+                .setItems(noteTitles) { _, which ->
+                    val selectedNote = otherNotes[which]
+                    showLinkConfirmation(selectedNote)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun showLinkConfirmation(selectedNote: Note) {
+        val currentTitle = if (::currentNote.isInitialized) currentNote.title else "this note"
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Create Link?")
+            .setMessage("Create a link from '$currentTitle' to '${selectedNote.title}'?")
+            .setPositiveButton("Create Link") { _, _ ->
+                createLink(selectedNote)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createLink(targetNote: Note) {
+        val link = NoteLink(
+            sourceNoteId = currentNoteId,
+            targetNoteId = targetNote.id,
+            linkText = targetNote.title,
+            position = 0
+        )
+
+        viewModel.insertLinks(listOf(link))
+        Toast.makeText(this, "Link created to '${targetNote.title}'!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showLinkedNotes() {
+        if (currentNoteId == -1L) {
+            Toast.makeText(this, "Please save the note first", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        viewModel.getOutgoingLinks(currentNoteId) { outgoingLinks ->
+            viewModel.getIncomingLinks(currentNoteId) { incomingLinks ->
+
+                if (outgoingLinks.isEmpty() && incomingLinks.isEmpty()) {
+                    Toast.makeText(this, "No linked notes", Toast.LENGTH_SHORT).show()
+                    return@getIncomingLinks
+                }
+
+                viewModel.getAllNotesSync { allNotes ->
+                    val linkedItems = mutableListOf<Pair<Note, String>>()
+
+                    outgoingLinks.forEach { link ->
+                        allNotes.find { it.id == link.targetNoteId }?.let { note ->
+                            linkedItems.add(note to "→ ${note.title}")
+                        }
+                    }
+
+                    incomingLinks.forEach { link ->
+                        allNotes.find { it.id == link.sourceNoteId }?.let { note ->
+                            linkedItems.add(note to "← ${note.title}")
+                        }
+                    }
+
+                    if (linkedItems.isEmpty()) {
+                        Toast.makeText(this, "Linked notes not found", Toast.LENGTH_SHORT).show()
+                        return@getAllNotesSync
+                    }
+
+                    val displayTitles = linkedItems.map { it.second }.toTypedArray()
+
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Linked Notes")
+                        .setItems(displayTitles) { _, which ->
+                            val selectedItem = linkedItems[which]
+
+                            androidx.appcompat.app.AlertDialog.Builder(this)
+                                .setTitle(selectedItem.first.title)
+                                .setItems(arrayOf("Open", "Delete Link")) { _, option ->
+                                    when (option) {
+                                        0 -> {
+                                            val intent = Intent(this, NoteActivity::class.java)
+                                            intent.putExtra("NOTE_ID", selectedItem.first.id)
+                                            startActivity(intent)
+                                        }
+                                        1 -> {
+                                            val linkToDelete = outgoingLinks.find {
+                                                it.targetNoteId == selectedItem.first.id
+                                            } ?: incomingLinks.find {
+                                                it.sourceNoteId == selectedItem.first.id
+                                            }
+
+                                            linkToDelete?.let {
+                                                showDeleteLinkConfirmation(it, selectedItem.first.title)
+                                            }
+                                        }
+                                    }
+                                }
+                                .show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun showDeleteLinkConfirmation(link: NoteLink, linkedNoteTitle: String) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Delete Link?")
+            .setMessage("Delete link to '$linkedNoteTitle'?")
+            .setPositiveButton("Delete") { _, _ ->
+                viewModel.deleteLink(link) {
+                    Toast.makeText(this, "Link deleted!", Toast.LENGTH_SHORT).show()
+                    showLinkedNotes()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ========== IMAGE FUNCTIONS ==========
+
+    private fun pickImageFromGallery() {
+        val intent = Intent(Intent.ACTION_PICK)
+        intent.type = "image/*"
+        startActivityForResult(intent, PICK_IMAGE_REQUEST)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_IMAGE_REQUEST && resultCode == RESULT_OK && data != null) {
+            val imageUri = data.data
+            imageUri?.let {
+                selectedImagePath = saveImageToInternalStorage(it)
+                displayImage(selectedImagePath)
+            }
+        }
+    }
+
+    private fun saveImageToInternalStorage(uri: Uri): String {
+        val inputStream = contentResolver.openInputStream(uri)
+        val fileName = "note_image_${System.currentTimeMillis()}.jpg"
+        val file = File(filesDir, fileName)
+
+        inputStream?.use { input ->
+            file.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+
+        return fileName
+    }
+
+    private fun displayImage(imagePath: String) {
+        if (imagePath.isNotEmpty()) {
+            val file = File(filesDir, imagePath)
+            if (file.exists()) {
+                noteImage.setImageURI(Uri.fromFile(file))
+                noteImage.visibility = android.view.View.VISIBLE
+                removeImageButton.visibility = android.view.View.VISIBLE
+            }
+        }
+    }
+
+    private fun removeImage() {
+        selectedImagePath = ""
+        noteImage.setImageDrawable(null)
+        noteImage.visibility = android.view.View.GONE
+        removeImageButton.visibility = android.view.View.GONE
+    }
 
     override fun onSupportNavigateUp(): Boolean {
         onBackPressed()
         return true
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        voskService?.release()
     }
 }

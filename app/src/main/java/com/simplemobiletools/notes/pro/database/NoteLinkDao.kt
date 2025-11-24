@@ -3,7 +3,7 @@ package com.simplemobiletools.notes.pro.database
 import androidx.room.*
 
 @Dao
-interface NoteLinkDao {
+interface   NoteLinkDao {
     @Query("SELECT * FROM note_links WHERE sourceNoteId = :noteId")
     suspend fun getOutgoingLinks(noteId: Long): List<NoteLink>
 
@@ -21,4 +21,8 @@ interface NoteLinkDao {
 
     @Query("DELETE FROM note_links")
     suspend fun deleteAllLinks()
+
+    @Delete
+    suspend fun deleteLink(link: NoteLink)
+
 }
